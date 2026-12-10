@@ -1064,7 +1064,7 @@ func processField(ctx context.Context, v string, ef reflect.Value, delimiter, se
 		for i, val := range vals {
 			mKey, mVal, ok := strings.Cut(val, separator)
 			if !ok {
-				return fmt.Errorf("item %d (%s): %w", i, val, ErrInvalidMapItem)
+				return fmt.Errorf("item %d: %w", i, ErrInvalidMapItem)
 			}
 			mKey, mVal = strings.TrimSpace(mKey), strings.TrimSpace(mVal)
 

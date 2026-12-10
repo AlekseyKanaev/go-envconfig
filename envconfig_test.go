@@ -959,7 +959,7 @@ func TestProcessWith(t *testing.T) {
 			lookuper: MapLookuper(map[string]string{
 				"FIELD": "a:b,foo",
 			}),
-			errMsg: "Field: item 1 (foo): invalid map item",
+			errMsg: "Field: item 1: invalid map item",
 		},
 		{
 			name: "map/key_error",
@@ -4282,6 +4282,22 @@ func TestProcessWith(t *testing.T) {
 				t.Fatalf("mismatch (-want, +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestInvalidMapItemOmitsToken(t *testing.T) {
+	const token = "test-only-bearer-token"
+	t.Setenv("HEADERS", "Accept:application/json,Authorization=Bearer "+token)
+	var cfg struct {
+		Headers map[string]string `env:"HEADERS"`
+	}
+
+	err := Process(t.Context(), &cfg)
+	if !errors.Is(err, ErrInvalidMapItem) {
+		t.Fatalf("got %v, want ErrInvalidMapItem", err)
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Error("malformed map entry error exposed the bearer token")
 	}
 }
 
