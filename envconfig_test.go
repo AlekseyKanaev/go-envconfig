@@ -31,6 +31,18 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+var errInvalidHeaderValue = errors.New("invalid header value")
+
+type headerValue string
+
+func (h *headerValue) EnvDecode(_ context.Context, value string) error {
+	if strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("%w: %q", errInvalidHeaderValue, value)
+	}
+	*h = headerValue(value)
+	return nil
+}
+
 var _ DecoderCtx = (*CustomDecoderType)(nil)
 
 // CustomDecoderType is used to test custom decoding using DecoderCtx.
@@ -389,6 +401,7 @@ func TestProcessWithConfigArgument(t *testing.T) {
 func TestProcessWith(t *testing.T) {
 	t.Parallel()
 
+	const token = "test-only-bearer-token"
 	type byteValue uint8
 	type byteSlice []byteValue
 	type levels []byteLevel
@@ -407,6 +420,7 @@ func TestProcessWith(t *testing.T) {
 		exp            any
 		err            error
 		errMsg         string
+		errMsgExcludes string
 	}{
 		// nil pointer
 		{
@@ -962,6 +976,18 @@ func TestProcessWith(t *testing.T) {
 			errMsg: "Field: item 1: invalid map item",
 		},
 		{
+			name: "map/invalid_item_omits_token",
+			target: &struct {
+				Headers map[string]string `env:"HEADERS"`
+			}{},
+			lookuper: MapLookuper(map[string]string{
+				"HEADERS": "Accept:application/json,Authorization=Bearer " + token,
+			}),
+			err:            ErrInvalidMapItem,
+			errMsg:         "Headers: item 1: invalid map item",
+			errMsgExcludes: token,
+		},
+		{
 			name: "map/key_error",
 			target: &struct {
 				Field map[bool]bool `env:"FIELD"`
@@ -980,6 +1006,18 @@ func TestProcessWith(t *testing.T) {
 				"FIELD": "true:nope",
 			}),
 			errMsg: "invalid syntax",
+		},
+		{
+			name: "map/value_error_omits_token",
+			target: &struct {
+				Headers map[string]headerValue `env:"HEADERS"`
+			}{},
+			lookuper: MapLookuper(map[string]string{
+				"HEADERS": "Accept:application/json,Authorization:Bearer " + token + "\r\ncontinued",
+			}),
+			err:            errInvalidHeaderValue,
+			errMsg:         "Headers: item 1 value: decoding failed",
+			errMsgExcludes: token,
 		},
 		{
 			name: "map/custom_delimiter",
@@ -4257,6 +4295,10 @@ func TestProcessWith(t *testing.T) {
 					t.Fatalf("expected \n%+v\n to be \n%+v\n", err, tc.err)
 				}
 
+				if tc.errMsgExcludes != "" && strings.Contains(err.Error(), tc.errMsgExcludes) {
+					t.Fatal("error message contains the excluded value")
+				}
+
 				if got, want := err.Error(), tc.errMsg; want != "" && !strings.Contains(got, want) {
 					t.Fatalf("expected \n%+v\n to match \n%+v\n", got, want)
 				}
@@ -4282,22 +4324,6 @@ func TestProcessWith(t *testing.T) {
 				t.Fatalf("mismatch (-want, +got):\n%s", diff)
 			}
 		})
-	}
-}
-
-func TestInvalidMapItemOmitsToken(t *testing.T) {
-	const token = "test-only-bearer-token"
-	t.Setenv("HEADERS", "Accept:application/json,Authorization=Bearer "+token)
-	var cfg struct {
-		Headers map[string]string `env:"HEADERS"`
-	}
-
-	err := Process(t.Context(), &cfg)
-	if !errors.Is(err, ErrInvalidMapItem) {
-		t.Fatalf("got %v, want ErrInvalidMapItem", err)
-	}
-	if strings.Contains(err.Error(), token) {
-		t.Error("malformed map entry error exposed the bearer token")
 	}
 }
 

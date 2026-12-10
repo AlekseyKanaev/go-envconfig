@@ -86,6 +86,22 @@ func (e internalError) Error() string {
 	return string(e)
 }
 
+// A decoder error can quote the map value. Only format known, input-free reasons.
+type mapValueError struct{ cause error }
+
+func (e mapValueError) Error() string {
+	switch {
+	case errors.Is(e.cause, strconv.ErrSyntax):
+		return strconv.ErrSyntax.Error()
+	case errors.Is(e.cause, strconv.ErrRange):
+		return strconv.ErrRange.Error()
+	default:
+		return "decoding failed"
+	}
+}
+
+func (e mapValueError) Unwrap() error { return e.cause }
+
 const (
 	ErrInvalidEnvvarName  = internalError("invalid environment variable name")
 	ErrInvalidMapItem     = internalError("invalid map item")
@@ -1075,7 +1091,7 @@ func processField(ctx context.Context, v string, ef reflect.Value, delimiter, se
 
 			v := reflect.New(tf.Elem()).Elem()
 			if err := processField(ctx, mVal, v, delimiter, separator, noInit); err != nil {
-				return fmt.Errorf("item %d value (%s): %w", i, mVal, err)
+				return fmt.Errorf("item %d value: %w", i, mapValueError{err})
 			}
 
 			mp.SetMapIndex(k, v)
